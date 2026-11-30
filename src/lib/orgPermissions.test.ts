@@ -57,16 +57,23 @@ test('la cascada hace match sin importar mayúsculas en el correo (David)', () =
   const access = resolveOrgAccess('DAVID@toroto.mx');
   assert.equal(access.granted, true);
   assert.equal(access.primaryTeam, 'Dirección de Innovación y Comms');
-  assert.deepEqual(access.secondaryTeams, ['Innovación y Tecnología', 'Tecnología de la Información']);
+  assert.deepEqual(access.secondaryTeams, ['Innovación y Tecnología']);
 });
 
 test('un líder sin reportes que a su vez lideren otro equipo no tiene secundarios (caso base)', () => {
-  const access = resolveOrgAccess('karen@toroto.mx');
+  const access = resolveOrgAccess('yessica@toroto.mx');
   assert.equal(access.granted, true);
   assert.equal(access.visionGlobal, false);
-  assert.equal(access.primaryTeam, 'DTP de Restauración Territorial');
+  assert.equal(access.primaryTeam, 'Coordinación Territorial de Carbono_Yessica');
   assert.deepEqual(access.secondaryTeams, []);
-  assert.deepEqual(scopedTeamNames(access), ['DTP de Restauración Territorial']);
+  assert.deepEqual(scopedTeamNames(access), ['Coordinación Territorial de Carbono_Yessica']);
+});
+
+test('Karen y Elis ya no lideran ningún equipo propio: su primaryTeam es el de siempre, sin acceso de líder', () => {
+  const karen = resolveOrgAccess('karen@toroto.mx');
+  assert.equal(karen.granted, false, 'sin equipo propio ni estar en una lista especial, ya no tiene acceso de líder');
+  const elis = resolveOrgAccess('dev@toroto.mx');
+  assert.equal(elis.granted, false);
 });
 
 test('un colaborador que no lidera ningún equipo y no está en las listas especiales no tiene acceso', () => {
@@ -80,14 +87,11 @@ test('un correo que no existe en el organigrama no tiene acceso', () => {
   assert.equal(access.fullName, '');
 });
 
-test('Luis lidera Gerencia de Restauración Territorial y su cascada llega hasta Carbono_Xico vía Karen y Juan', () => {
+test('Luis lidera Gerencia de Restauración Territorial y su cascada llega hasta Carbono_Xico vía Juan', () => {
   const access = resolveOrgAccess('luis@toroto.mx');
   assert.equal(access.granted, true);
   assert.equal(access.primaryTeam, 'Gerencia de Restauración Territorial');
-  assert.deepEqual(
-    new Set(access.secondaryTeams),
-    new Set(['DTP de Restauración Territorial', 'OT_Juan', 'Coordinación Territorial de Carbono_Xico']),
-  );
+  assert.deepEqual(new Set(access.secondaryTeams), new Set(['OT_Juan', 'Coordinación Territorial de Carbono_Xico']));
 });
 
 test('Helen ahora es miembro de OT_Juan (reporta a Juan) y no lidera ningún equipo propio', () => {

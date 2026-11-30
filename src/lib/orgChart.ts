@@ -84,7 +84,10 @@ export const ORG_TEAMS: OrgTeam[] = [
       m('Samuel García Carreón', 'samuel@toroto.mx'),
       m('Guillermina Viancarlos', 'guillermina@toroto.mx'),
       m('Angie (Angélica) Martínez González', 'TI@toroto.mx'),
+      // Elis ya no lidera "Tecnología de la Información" (ver git history): ese equipo se quitó
+      // y José Emiliano, su único reporte, pasa directo aquí.
       m('Elis Arcia', 'dev@toroto.mx'),
+      m('José Emiliano Flores Pérez', 'emilianoflores@toroto.mx'),
       m('Sofía Sánchez Martínez', 'sofiasanchez@toroto.mx'),
     ],
   },
@@ -92,11 +95,6 @@ export const ORG_TEAMS: OrgTeam[] = [
     name: 'Innovación y Tecnología',
     leader: m('Guillermina Viancarlos', 'guillermina@toroto.mx'),
     members: [m('Bertha Hernández Valencia', 'bertha@toroto.mx')],
-  },
-  {
-    name: 'Tecnología de la Información',
-    leader: m('Elis Arcia', 'dev@toroto.mx'),
-    members: [m('José Emiliano Flores Pérez', 'emilianoflores@toroto.mx')],
   },
   {
     name: 'Dirección P3',
@@ -176,15 +174,13 @@ export const ORG_TEAMS: OrgTeam[] = [
     name: 'Gerencia de Restauración Territorial',
     leader: m('Luis Ortega Arguelles', 'luis@toroto.mx'),
     members: [
+      // Karen ya no lidera "DTP de Restauración Territorial" (ver git history): ese equipo se
+      // quitó y Nasly, su único reporte, pasa directo aquí.
       m('Karen Lizeth Caceres Ruiz', 'karen@toroto.mx'),
+      m('Nasly Dayana Parra Rodríguez', 'nasly@toroto.mx'),
       m('Ana Schravesande Illescas', 'ana@toroto.mx'),
       m('Juan Lozano Lázaro', 'juan@toroto.mx'),
     ],
-  },
-  {
-    name: 'DTP de Restauración Territorial',
-    leader: m('Karen Lizeth Caceres Ruiz', 'karen@toroto.mx'),
-    members: [m('Nasly Dayana Parra Rodríguez', 'nasly@toroto.mx')],
   },
   {
     name: 'OT_Juan',
@@ -233,8 +229,8 @@ export interface RosterEntry {
 /**
  * Roster sin duplicados de una lista de equipos: cada persona aparece una sola vez, priorizando
  * el equipo que lidera sobre aquel del que solo es miembro. Alguien puede liderar un equipo y a
- * la vez ser miembro de otro dentro del mismo alcance (ej. Karen lidera "DTP de Restauración
- * Territorial" y es miembro de "Gerencia de Restauración Territorial") — sin esto aparecería dos
+ * la vez ser miembro de otro dentro del mismo alcance (ej. Alejandro lidera "Dirección de
+ * Gestión de Finanzas y Talento" y es miembro de "Dirección General") — sin esto aparecería dos
  * veces en cualquier vista que junte varios equipos (Personas/Líderes, red flags).
  */
 export function rosterForTeams(teamNames: string[], opts: { onlyLeaders?: boolean; excludeEmail?: string | null } = {}): RosterEntry[] {
