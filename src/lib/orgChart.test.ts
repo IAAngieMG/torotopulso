@@ -41,7 +41,7 @@ test('Karen y Elis ya no lideran ningún equipo, pero siguen en el de siempre', 
   assert.equal(homeTeamFor('dev@toroto.mx'), 'Dirección de Innovación y Comms');
   assert.ok(!allTeamNames().includes('DTP de Restauración Territorial'));
   assert.ok(!allTeamNames().includes('Tecnología de la Información'));
-  // Sus antiguos reportes directos pasan directo al equipo padre, no desaparecen del roster.
-  assert.ok(rosterEmailsForTeam('Gerencia de Restauración Territorial').includes('nasly@toroto.mx'));
-  assert.ok(rosterEmailsForTeam('Dirección de Innovación y Comms').includes('emilianoflores@toroto.mx'));
+  // Nasly y José Emiliano (sus antiguos únicos reportes) ya no están en Toroto en absoluto.
+  assert.ok(!rosterEmailsForTeam('Gerencia de Restauración Territorial').includes('nasly@toroto.mx'));
+  assert.ok(!rosterEmailsForTeam('Dirección de Innovación y Comms').includes('emilianoflores@toroto.mx'));
 });

@@ -84,10 +84,9 @@ export const ORG_TEAMS: OrgTeam[] = [
       m('Samuel García Carreón', 'samuel@toroto.mx'),
       m('Guillermina Viancarlos', 'guillermina@toroto.mx'),
       m('Angie (Angélica) Martínez González', 'TI@toroto.mx'),
-      // Elis ya no lidera "Tecnología de la Información" (ver git history): ese equipo se quitó
-      // y José Emiliano, su único reporte, pasa directo aquí.
+      // Elis ya no lidera "Tecnología de la Información" (ver git history): ese equipo se quitó.
+      // José Emiliano (su único reporte) ya no está en Toroto, así que tampoco pasó al roster.
       m('Elis Arcia', 'dev@toroto.mx'),
-      m('José Emiliano Flores Pérez', 'emilianoflores@toroto.mx'),
       m('Sofía Sánchez Martínez', 'sofiasanchez@toroto.mx'),
     ],
   },
@@ -175,9 +174,8 @@ export const ORG_TEAMS: OrgTeam[] = [
     leader: m('Luis Ortega Arguelles', 'luis@toroto.mx'),
     members: [
       // Karen ya no lidera "DTP de Restauración Territorial" (ver git history): ese equipo se
-      // quitó y Nasly, su único reporte, pasa directo aquí.
+      // quitó. Nasly (su único reporte) ya no está en Toroto, así que tampoco pasó al roster.
       m('Karen Lizeth Caceres Ruiz', 'karen@toroto.mx'),
-      m('Nasly Dayana Parra Rodríguez', 'nasly@toroto.mx'),
       m('Ana Schravesande Illescas', 'ana@toroto.mx'),
       m('Juan Lozano Lázaro', 'juan@toroto.mx'),
     ],
