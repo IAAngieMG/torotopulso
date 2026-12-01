@@ -17,6 +17,79 @@
 
   --color-toroto-surface: #f8fafc;
   --color-toroto-border: #e2e8f0;
+
+  /* Resumen del año ("Pulso Wrapped") */
+  --animate-fade-up: fade-up 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-pop-in: pop-in 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  --animate-grape-float: grape-float 3.2s ease-in-out infinite;
+  --animate-grape-glow: grape-glow 2.4s ease-in-out infinite;
+  --animate-confetti: confetti-burst 0.9s ease-out forwards;
+  --animate-shimmer: shimmer 2.8s linear infinite;
+  --animate-spin-slow: spin 6s linear infinite;
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes grape-float {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-2deg);
+  }
+  50% {
+    transform: translateY(-6px) rotate(2deg);
+  }
+}
+
+@keyframes grape-glow {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 2px currentColor) drop-shadow(0 0 0px currentColor);
+    opacity: 0.85;
+  }
+  50% {
+    filter: drop-shadow(0 0 14px currentColor) drop-shadow(0 0 6px currentColor);
+    opacity: 1;
+  }
+}
+
+@keyframes confetti-burst {
+  0% {
+    transform: translate(0, 0) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--tx, 40px), var(--ty, -40px)) rotate(var(--rot, 180deg)) scale(0.3);
+    opacity: 0;
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
 }
 
 body {
