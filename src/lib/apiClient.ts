@@ -392,6 +392,7 @@ export interface LeaderYearReview {
   teamOpportunities: TeamOpportunity[];
   personOpportunities: PersonOpportunity[];
   personHighlights: PersonHighlight[];
+  wishes: Wish[];
 }
 
 export interface RhYearReview {

@@ -787,6 +787,7 @@ export async function createApp() {
       teamOpportunities,
       personOpportunities: opportunities,
       personHighlights: highlights,
+      wishes: buildWishes(teamOpportunities),
     });
   });
 
