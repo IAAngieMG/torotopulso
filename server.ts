@@ -17,11 +17,10 @@ import {
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/sdk/server/auth/router.js';
 import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
-import type { OAuthTokenVerifier } from '@modelcontextprotocol/sdk/server/auth/provider.js';
-import { InvalidTokenError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import { createPulsoMcpServer } from './src/lib/mcpServer.ts';
 import { PulsoOAuthProvider } from './src/lib/oauthProvider.ts';
 import { emptyOAuthState, type OAuthState } from './src/lib/oauthStore.ts';
+import { createMcpTokenVerifier } from './src/lib/mcpTokenVerifier.ts';
 import { fetchSheetRows } from './src/lib/sheets.ts';
 import {
   parseRespuestas,
@@ -334,19 +333,12 @@ const appOrigin = clean(process.env.APP_ORIGIN || process.env.URL || 'http://loc
 const mcpResourceServerUrl = new URL('/mcp', appOrigin);
 const mcpResourceMetadataUrl = getOAuthProtectedResourceMetadataUrl(mcpResourceServerUrl);
 
-const mcpTokenVerifier: OAuthTokenVerifier = {
-  verifyAccessToken: async (token: string) => {
-    if (token.startsWith(API_TOKEN_PREFIX)) {
-      const tokens = await loadApiTokens();
-      const record = findApiTokenByRaw(tokens, token);
-      if (!record) throw new InvalidTokenError('Token de API inválido o revocado.');
-      tokens[record.id] = { ...record, lastUsedAt: new Date().toISOString() };
-      saveApiTokens(tokens).catch(() => {});
-      return { token, clientId: 'api-token', scopes: [MCP_OAUTH_SCOPE], extra: { email: record.email } };
-    }
-    return oauthProvider.verifyAccessToken(token);
-  },
-};
+const mcpTokenVerifier = createMcpTokenVerifier({
+  loadApiTokens,
+  saveApiTokens,
+  verifyOAuthAccessToken: token => oauthProvider.verifyAccessToken(token),
+  scope: MCP_OAUTH_SCOPE,
+});
 
 interface GoogleCredentialResult {
   ok: boolean;
