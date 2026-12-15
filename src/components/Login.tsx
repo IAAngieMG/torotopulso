@@ -1,86 +1,33 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { TOKEN_KEY } from '../lib/apiClient.ts';
-
-declare global {
-  interface Window {
-    google: any;
-  }
-}
+import { useGoogleSignIn } from '../lib/useGoogleSignIn.ts';
 
 export default function Login({ initialError }: { initialError?: string }) {
   const [error, setError] = useState(initialError || '');
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    let done = false;
-    (async () => {
-      try {
-        const c = await fetch('/api/config').then(r => r.json());
-        if (!c.oauthConfigured || !c.googleClientId) {
-          setError(c.oauthConfigurationError || 'GOOGLE_CLIENT_ID no está configurado.');
-          return;
-        }
-        const setup = () => {
-          if (done || !window.google?.accounts?.id) return;
-          try {
-            window.google.accounts.id.initialize({
-              client_id: c.googleClientId,
-              callback: async (x: any) => {
-                setLoading(true);
-                setError('');
-                try {
-                  const r = await fetch('/api/auth/google', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ credential: x.credential }),
-                  });
-                  const d = await r.json();
-                  if (!r.ok) {
-                    setError(d.error || 'No fue posible iniciar sesión.');
-                    setLoading(false);
-                    return;
-                  }
-                  localStorage.setItem(TOKEN_KEY, d.sessionToken);
-                  location.reload();
-                } catch {
-                  setError('Error de conexión al validar con el servidor.');
-                  setLoading(false);
-                }
-              },
-            });
-            const btnEl = document.getElementById('googleButton');
-            if (btnEl) {
-              window.google.accounts.id.renderButton(btnEl, {
-                theme: 'outline',
-                size: 'large',
-                shape: 'pill',
-                text: 'continue_with',
-                width: 320,
-              });
-            }
-          } catch (e: any) {
-            console.error('Error rendering Google Sign-In:', e);
-          }
-        };
-
-        if (!window.google?.accounts?.id) {
-          const s = document.createElement('script');
-          s.src = 'https://accounts.google.com/gsi/client';
-          s.async = true;
-          s.defer = true;
-          s.onload = setup;
-          document.head.appendChild(s);
-        } else {
-          setup();
-        }
-      } catch {
-        setError('No se pudo inicializar la configuración de Google Sign-In.');
+  const { buttonRef, configError } = useGoogleSignIn(async credential => {
+    setLoading(true);
+    setError('');
+    try {
+      const r = await fetch('/api/auth/google', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential }),
+      });
+      const d = await r.json();
+      if (!r.ok) {
+        setError(d.error || 'No fue posible iniciar sesión.');
+        setLoading(false);
+        return;
       }
-    })();
-    return () => {
-      done = true;
-    };
-  }, []);
+      localStorage.setItem(TOKEN_KEY, d.sessionToken);
+      location.reload();
+    } catch {
+      setError('Error de conexión al validar con el servidor.');
+      setLoading(false);
+    }
+  });
 
   return (
     <div className="min-h-screen flex flex-col md:flex-row">
@@ -109,14 +56,14 @@ export default function Login({ initialError }: { initialError?: string }) {
             <span className="font-medium text-slate-700">@toroto.mx</span>.
           </p>
 
-          {error && (
+          {(error || configError) && (
             <div className="rounded-lg bg-toroto-critical-bg border border-red-200 text-red-700 text-sm p-3 mb-4">
               <p className="font-semibold mb-0.5">Error de acceso</p>
-              <p>{error}</p>
+              <p>{error || configError}</p>
             </div>
           )}
 
-          <div id="googleButton" className="flex justify-center min-h-[44px]" />
+          <div ref={buttonRef} className="flex justify-center min-h-[44px]" />
           {loading && <p className="text-sm text-slate-500 mt-3 text-center">Validando…</p>}
         </div>
       </div>
