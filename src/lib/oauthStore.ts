@@ -13,10 +13,21 @@ import type { OAuthClientInformationFull } from '@modelcontextprotocol/sdk/share
 export const OAUTH_ACCESS_TOKEN_PREFIX = 'poa_'; // "Pulso OAuth Access"
 export const OAUTH_REFRESH_TOKEN_PREFIX = 'por_'; // "Pulso OAuth Refresh"
 
-/** Vida del access token (1h, práctica recomendada de OAuth 2.1) — el refresh token no expira hasta que se revoque, igual que un token `pt_` hoy. */
+/** Vida del access token (1h, práctica recomendada de OAuth 2.1). */
 export const ACCESS_TOKEN_TTL_SECONDS = 60 * 60;
+/** Vida del refresh token: 30 días desde la última vez que se usó (se renueva en cada rotación). */
+export const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 /** El código de autorización vive poco y se usa una sola vez — el tiempo típico de un ida y vuelta de Google Sign-In. */
 export const AUTH_CODE_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * Únicos redirect_uri que aceptamos en /register y /authorize: los callbacks documentados por
+ * Anthropic para los apps alojados de Claude (web, Desktop, mobile, Cowork) — Claude Code usa su
+ * propio Client ID Metadata Document con un redirect loopback, no DCR, así que no aplica aquí.
+ * Verificado contra claude.com/docs/connectors/building/authentication (dic. 2026): no existe un
+ * equivalente en claude.com. Si Anthropic migra o agrega otro, hay que actualizar esta lista.
+ */
+export const ALLOWED_REDIRECT_URIS: readonly string[] = ['https://claude.ai/api/mcp/auth_callback'];
 
 export interface StoredAuthCode {
   clientId: string;
@@ -45,6 +56,7 @@ export interface StoredRefreshToken {
   email: string;
   scopes: string[];
   createdAt: number;
+  expiresAt: number;
   revoked: boolean;
 }
 

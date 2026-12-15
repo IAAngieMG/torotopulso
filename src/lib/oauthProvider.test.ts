@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { OAuthClientInformationFull } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { PulsoOAuthProvider } from './oauthProvider.ts';
-import { emptyOAuthState, hashOAuthToken, type OAuthState } from './oauthStore.ts';
+import { ALLOWED_REDIRECT_URIS, emptyOAuthState, hashOAuthToken, REFRESH_TOKEN_TTL_MS, type OAuthState } from './oauthStore.ts';
+
+const ALLOWED_REDIRECT_URI = ALLOWED_REDIRECT_URIS[0];
 
 function makeProvider() {
   let state = emptyOAuthState();
@@ -18,7 +20,7 @@ function makeClient(overrides: Partial<OAuthClientInformationFull> = {}): OAuthC
   return {
     client_id: 'client-1',
     client_id_issued_at: Math.floor(Date.now() / 1000),
-    redirect_uris: ['https://claude.ai/callback'],
+    redirect_uris: [ALLOWED_REDIRECT_URI],
     client_name: 'Claude',
     ...overrides,
   };
@@ -33,7 +35,7 @@ function fakeRedirectResponse() {
 test('clientsStore.registerClient asigna un client_id y lo persiste', async () => {
   const { provider, getState } = makeProvider();
   const full = await provider.clientsStore.registerClient!({
-    redirect_uris: ['https://claude.ai/callback'],
+    redirect_uris: [ALLOWED_REDIRECT_URI],
     client_name: 'Claude',
   } as any);
   assert.ok(full.client_id);
@@ -46,6 +48,26 @@ test('clientsStore.getClient regresa undefined para un client_id desconocido', a
   assert.equal(await provider.clientsStore.getClient('nope'), undefined);
 });
 
+test('clientsStore.registerClient rechaza un redirect_uri fuera de los callbacks permitidos de Claude', async () => {
+  const { provider } = makeProvider();
+  await assert.rejects(
+    Promise.resolve(
+      provider.clientsStore.registerClient!({
+        redirect_uris: ['https://evil.example/callback'],
+        client_name: 'Impostor',
+      } as any),
+    ),
+  );
+  await assert.rejects(
+    Promise.resolve(
+      provider.clientsStore.registerClient!({
+        redirect_uris: [ALLOWED_REDIRECT_URI, 'https://evil.example/callback'],
+        client_name: 'Mixto',
+      } as any),
+    ),
+  );
+});
+
 test('authorize rechaza un redirect_uri no registrado para el cliente', async () => {
   const { provider } = makeProvider();
   const client = makeClient();
@@ -55,13 +77,27 @@ test('authorize rechaza un redirect_uri no registrado para el cliente', async ()
   );
 });
 
+test('authorize rechaza un redirect_uri que no es un callback permitido de Claude, aunque esté en el cliente', async () => {
+  // Defensa en profundidad: aunque algún cliente ya guardado tuviera un redirect_uri fuera de la
+  // lista (p. ej. de antes de que existiera esta restricción), authorize() lo rechaza igual.
+  const { provider, getState, setState } = makeProvider();
+  const client = makeClient({ client_id: 'client-legacy', redirect_uris: ['https://legacy.example/callback'] });
+  const state = getState();
+  state.clients[client.client_id] = client;
+  setState(state);
+  const { res } = fakeRedirectResponse();
+  await assert.rejects(
+    provider.authorize(client, { codeChallenge: 'c', redirectUri: 'https://legacy.example/callback' } as any, res),
+  );
+});
+
 test('authorize guarda una autorización pendiente (sin email) y redirige a /oauth/login con el código', async () => {
   const { provider, getState } = makeProvider();
   const client = makeClient();
   const { res, getLocation } = fakeRedirectResponse();
   await provider.authorize(
     client,
-    { codeChallenge: 'challenge-1', redirectUri: 'https://claude.ai/callback', state: 'xyz' } as any,
+    { codeChallenge: 'challenge-1', redirectUri: ALLOWED_REDIRECT_URI, state: 'xyz' } as any,
     res,
   );
   const location = getLocation();
@@ -120,7 +156,7 @@ test('getPendingAuthorization regresa null para un código vencido, consumido o 
   state.codes['vencido'] = {
     clientId: 'client-1',
     codeChallenge: 'c',
-    redirectUri: 'https://claude.ai/callback',
+    redirectUri: ALLOWED_REDIRECT_URI,
     scopes: ['pulso:brief'],
     email: null,
     createdAt: Date.now() - 1000,
@@ -130,7 +166,7 @@ test('getPendingAuthorization regresa null para un código vencido, consumido o 
   state.codes['usado'] = {
     clientId: 'client-1',
     codeChallenge: 'c',
-    redirectUri: 'https://claude.ai/callback',
+    redirectUri: ALLOWED_REDIRECT_URI,
     scopes: ['pulso:brief'],
     email: 'a@toroto.mx',
     createdAt: Date.now(),
@@ -148,17 +184,17 @@ test('completeAuthorization guarda el email y regresa la URL de vuelta al client
   const { res, getLocation } = fakeRedirectResponse();
   await provider.authorize(
     client,
-    { codeChallenge: 'c', redirectUri: 'https://claude.ai/callback', state: 'abc123' } as any,
+    { codeChallenge: 'c', redirectUri: ALLOWED_REDIRECT_URI, state: 'abc123' } as any,
     res,
   );
   const code = decodeURIComponent(getLocation()!.split('code=')[1]);
-  const result = await provider.completeAuthorization(code, 'lider@toroto.mx');
+  const result = await provider.completeAuthorization(code, 'karla@toroto.mx');
   assert.ok(result);
   const url = new URL(result!.redirectTo);
-  assert.equal(url.origin + url.pathname, 'https://claude.ai/callback');
+  assert.equal(url.origin + url.pathname, ALLOWED_REDIRECT_URI);
   assert.equal(url.searchParams.get('code'), code);
   assert.equal(url.searchParams.get('state'), 'abc123');
-  assert.equal(getState().codes[code].email, 'lider@toroto.mx');
+  assert.equal(getState().codes[code].email, 'karla@toroto.mx');
 });
 
 test('completeAuthorization regresa null para un código vencido o ya usado', async () => {
@@ -168,7 +204,7 @@ test('completeAuthorization regresa null para un código vencido o ya usado', as
   state.codes['vencido'] = {
     clientId: 'client-1',
     codeChallenge: 'c',
-    redirectUri: 'https://claude.ai/callback',
+    redirectUri: ALLOWED_REDIRECT_URI,
     scopes: ['pulso:brief'],
     email: null,
     createdAt: Date.now() - 1000,
@@ -190,7 +226,7 @@ async function authorizeAndComplete(provider: PulsoOAuthProvider, client: OAuthC
 test('exchangeAuthorizationCode emite access y refresh token cuando el login con Google ya se completó', async () => {
   const { provider } = makeProvider();
   const client = makeClient();
-  const code = await authorizeAndComplete(provider, client, 'lider@toroto.mx');
+  const code = await authorizeAndComplete(provider, client, 'karla@toroto.mx');
   const tokens = await provider.exchangeAuthorizationCode(client, code);
   assert.equal(tokens.token_type, 'bearer');
   assert.ok(tokens.access_token);
@@ -198,7 +234,7 @@ test('exchangeAuthorizationCode emite access y refresh token cuando el login con
   assert.equal(tokens.scope, 'pulso:brief');
 
   const auth = await provider.verifyAccessToken(tokens.access_token);
-  assert.equal(auth.extra?.email, 'lider@toroto.mx');
+  assert.equal(auth.extra?.email, 'karla@toroto.mx');
 });
 
 test('exchangeAuthorizationCode rechaza un código sin login de Google completado todavía', async () => {
@@ -214,7 +250,7 @@ test('exchangeAuthorizationCode rechaza un código ya usado, de otro cliente, o 
   const { provider } = makeProvider();
   const client = makeClient();
   const otherClient = makeClient({ client_id: 'client-2' });
-  const code = await authorizeAndComplete(provider, client, 'lider@toroto.mx');
+  const code = await authorizeAndComplete(provider, client, 'karla@toroto.mx');
 
   await assert.rejects(provider.exchangeAuthorizationCode(client, code, undefined, 'https://otro.example/callback'));
   await assert.rejects(provider.exchangeAuthorizationCode(otherClient, code));
@@ -232,7 +268,7 @@ test('exchangeAuthorizationCode rechaza un código vencido', async () => {
     codeChallenge: 'c',
     redirectUri: client.redirect_uris[0],
     scopes: ['pulso:brief'],
-    email: 'lider@toroto.mx',
+    email: 'karla@toroto.mx',
     createdAt: Date.now() - 1000,
     expiresAt: Date.now() - 1,
     consumed: false,
@@ -241,30 +277,78 @@ test('exchangeAuthorizationCode rechaza un código vencido', async () => {
   await assert.rejects(provider.exchangeAuthorizationCode(client, 'vencido'));
 });
 
-test('exchangeRefreshToken emite un nuevo access token manteniendo el mismo refresh token', async () => {
-  const { provider } = makeProvider();
+test('exchangeRefreshToken rota el refresh token: emite uno nuevo y el usado deja de servir', async () => {
+  const { provider, getState } = makeProvider();
   const client = makeClient();
-  const code = await authorizeAndComplete(provider, client, 'lider@toroto.mx');
+  const code = await authorizeAndComplete(provider, client, 'karla@toroto.mx');
   const tokens = await provider.exchangeAuthorizationCode(client, code);
 
   const refreshed = await provider.exchangeRefreshToken(client, tokens.refresh_token!);
-  assert.equal(refreshed.refresh_token, tokens.refresh_token);
+  assert.notEqual(refreshed.refresh_token, tokens.refresh_token);
   assert.notEqual(refreshed.access_token, tokens.access_token);
   const auth = await provider.verifyAccessToken(refreshed.access_token);
-  assert.equal(auth.extra?.email, 'lider@toroto.mx');
+  assert.equal(auth.extra?.email, 'karla@toroto.mx');
+
+  // El refresh token original ya no sirve (quedó revocado al rotar).
+  await assert.rejects(provider.exchangeRefreshToken(client, tokens.refresh_token!));
+  // El nuevo sí funciona, y rota de nuevo correctamente.
+  const refreshedAgain = await provider.exchangeRefreshToken(client, refreshed.refresh_token!);
+  assert.notEqual(refreshedAgain.refresh_token, refreshed.refresh_token);
+
+  const hash = hashOAuthToken(refreshed.refresh_token!);
+  assert.equal(getState().refreshTokens[hash].revoked, true);
 });
 
-test('exchangeRefreshToken rechaza un refresh token inválido, revocado o de otro cliente', async () => {
-  const { provider } = makeProvider();
+test('exchangeRefreshToken rechaza un refresh token inválido, revocado, expirado o de otro cliente', async () => {
+  const { provider, getState, setState } = makeProvider();
   const client = makeClient();
   const otherClient = makeClient({ client_id: 'client-2' });
-  const code = await authorizeAndComplete(provider, client, 'lider@toroto.mx');
+  const code = await authorizeAndComplete(provider, client, 'karla@toroto.mx');
   const tokens = await provider.exchangeAuthorizationCode(client, code);
 
   await assert.rejects(provider.exchangeRefreshToken(client, 'por_invalido'));
   await assert.rejects(provider.exchangeRefreshToken(otherClient, tokens.refresh_token!));
 
   await provider.revokeToken(client, { token: tokens.refresh_token! } as any);
+  await assert.rejects(provider.exchangeRefreshToken(client, tokens.refresh_token!));
+
+  const code2 = await authorizeAndComplete(provider, client, 'karla@toroto.mx');
+  const tokens2 = await provider.exchangeAuthorizationCode(client, code2);
+  const state = getState();
+  const hash2 = hashOAuthToken(tokens2.refresh_token!);
+  state.refreshTokens[hash2].expiresAt = Date.now() - 1;
+  setState(state);
+  await assert.rejects(provider.exchangeRefreshToken(client, tokens2.refresh_token!));
+});
+
+test('exchangeRefreshToken emite el refresh token nuevo con 30 días de vida desde la rotación', async () => {
+  const { provider, getState } = makeProvider();
+  const client = makeClient();
+  const code = await authorizeAndComplete(provider, client, 'karla@toroto.mx');
+  const tokens = await provider.exchangeAuthorizationCode(client, code);
+
+  const before = Date.now();
+  const refreshed = await provider.exchangeRefreshToken(client, tokens.refresh_token!);
+  const after = Date.now();
+
+  const hash = hashOAuthToken(refreshed.refresh_token!);
+  const record = getState().refreshTokens[hash];
+  assert.ok(record.expiresAt >= before + REFRESH_TOKEN_TTL_MS);
+  assert.ok(record.expiresAt <= after + REFRESH_TOKEN_TTL_MS);
+});
+
+test('exchangeRefreshToken revoca y rechaza cuando resolveOrgAccess ya no otorga acceso a ese correo', async () => {
+  const { provider, getState } = makeProvider();
+  const client = makeClient();
+  // "nadie@toroto.mx" no existe en el organigrama: resolveOrgAccess la marca sin acceso.
+  const code = await authorizeAndComplete(provider, client, 'nadie@toroto.mx');
+  const tokens = await provider.exchangeAuthorizationCode(client, code);
+
+  await assert.rejects(provider.exchangeRefreshToken(client, tokens.refresh_token!));
+
+  const hash = hashOAuthToken(tokens.refresh_token!);
+  assert.equal(getState().refreshTokens[hash].revoked, true);
+  // Queda revocado de verdad: ni siquiera recuperando el acceso serviría un segundo intento con el mismo token.
   await assert.rejects(provider.exchangeRefreshToken(client, tokens.refresh_token!));
 });
 
@@ -273,7 +357,7 @@ test('verifyAccessToken rechaza un token desconocido, revocado o expirado', asyn
   await assert.rejects(provider.verifyAccessToken('poa_invalido'));
 
   const client = makeClient();
-  const code = await authorizeAndComplete(provider, client, 'lider@toroto.mx');
+  const code = await authorizeAndComplete(provider, client, 'karla@toroto.mx');
   const tokens = await provider.exchangeAuthorizationCode(client, code);
 
   await provider.revokeToken(client, { token: tokens.access_token } as any);

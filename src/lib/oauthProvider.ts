@@ -3,19 +3,22 @@ import type { Response } from 'express';
 import type { AuthorizationParams, OAuthServerProvider } from '@modelcontextprotocol/sdk/server/auth/provider.js';
 import type { OAuthRegisteredClientsStore } from '@modelcontextprotocol/sdk/server/auth/clients.js';
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
-import { InvalidGrantError, InvalidRequestError, InvalidTokenError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
+import { InvalidClientMetadataError, InvalidGrantError, InvalidRequestError, InvalidTokenError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import type { OAuthClientInformationFull, OAuthTokenRevocationRequest, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import {
   ACCESS_TOKEN_TTL_SECONDS,
+  ALLOWED_REDIRECT_URIS,
   AUTH_CODE_TTL_MS,
   OAUTH_ACCESS_TOKEN_PREFIX,
   OAUTH_REFRESH_TOKEN_PREFIX,
+  REFRESH_TOKEN_TTL_MS,
   generateAuthCode,
   generateOpaqueToken,
   hashOAuthToken,
   type OAuthState,
   type StoredAuthCode,
 } from './oauthStore.ts';
+import { resolveOrgAccess } from './orgPermissions.ts';
 
 /**
  * Servidor de autorización OAuth de `/mcp` — implementa `OAuthServerProvider` del SDK de MCP, que
@@ -62,6 +65,10 @@ export class PulsoOAuthProvider implements OAuthServerProvider {
       return state.clients[clientId];
     },
     registerClient: async client => {
+      const rejected = client.redirect_uris.find(uri => !ALLOWED_REDIRECT_URIS.includes(uri));
+      if (rejected) {
+        throw new InvalidClientMetadataError(`redirect_uri no permitido: ${rejected}. Solo se aceptan los callbacks de Claude.`);
+      }
       const state = await this.loadState();
       const full: OAuthClientInformationFull = {
         ...client,
@@ -77,6 +84,9 @@ export class PulsoOAuthProvider implements OAuthServerProvider {
   async authorize(client: OAuthClientInformationFull, params: AuthorizationParams, res: Response): Promise<void> {
     if (!client.redirect_uris.includes(params.redirectUri)) {
       throw new InvalidRequestError('redirect_uri no está registrado para este cliente.');
+    }
+    if (!ALLOWED_REDIRECT_URIS.includes(params.redirectUri)) {
+      throw new InvalidRequestError('redirect_uri no está en la lista de callbacks permitidos de Claude.');
     }
     const state = await this.loadState();
     const code = generateAuthCode();
@@ -142,6 +152,7 @@ export class PulsoOAuthProvider implements OAuthServerProvider {
       email: record.email,
       scopes: record.scopes,
       createdAt: now,
+      expiresAt: now + REFRESH_TOKEN_TTL_MS,
       revoked: false,
     };
     await this.saveState(state);
@@ -155,31 +166,56 @@ export class PulsoOAuthProvider implements OAuthServerProvider {
     };
   }
 
+  /**
+   * Rota el refresh token en cada uso (el usado queda invalidado y se emite uno nuevo con 30 días
+   * de vida desde ahora) y revalida con `resolveOrgAccess` que la persona siga teniendo acceso
+   * otorgado — si ya no (bajó del organigrama, perdió el rol), revoca el refresh token y rechaza
+   * en vez de seguir emitiendo access tokens para una cuenta que ya no debería tener acceso.
+   */
   async exchangeRefreshToken(client: OAuthClientInformationFull, refreshToken: string, scopes?: string[]): Promise<OAuthTokens> {
     const state = await this.loadState();
     const hash = hashOAuthToken(refreshToken);
     const record = state.refreshTokens[hash];
-    if (!record || record.revoked || record.clientId !== client.client_id) {
-      throw new InvalidGrantError('Refresh token inválido, revocado o emitido a otro cliente.');
-    }
     const now = Date.now();
+    if (!record || record.revoked || record.clientId !== client.client_id || record.expiresAt < now) {
+      throw new InvalidGrantError('Refresh token inválido, revocado, expirado o emitido a otro cliente.');
+    }
+
+    const access = resolveOrgAccess(record.email);
+    if (!access.granted) {
+      record.revoked = true;
+      state.refreshTokens[hash] = record;
+      await this.saveState(state);
+      throw new InvalidGrantError('El acceso de esta cuenta a Pulso Toroto ya no está vigente.');
+    }
+
+    record.revoked = true;
+    state.refreshTokens[hash] = record;
+
     const grantedScopes = scopes && scopes.length > 0 ? scopes : record.scopes;
-    // Sin rotación de refresh token en esta primera versión (se mantiene el mismo hasta que se
-    // revoque) — más simple, aceptable a esta escala (un puñado de líderes, no un producto público).
-    const access = generateOpaqueToken(OAUTH_ACCESS_TOKEN_PREFIX);
-    state.accessTokens[access.hash] = {
+    const newAccess = generateOpaqueToken(OAUTH_ACCESS_TOKEN_PREFIX);
+    const newRefresh = generateOpaqueToken(OAUTH_REFRESH_TOKEN_PREFIX);
+    state.accessTokens[newAccess.hash] = {
       clientId: client.client_id,
       email: record.email,
       scopes: grantedScopes,
       expiresAt: now + ACCESS_TOKEN_TTL_SECONDS * 1000,
       revoked: false,
     };
+    state.refreshTokens[newRefresh.hash] = {
+      clientId: client.client_id,
+      email: record.email,
+      scopes: grantedScopes,
+      createdAt: now,
+      expiresAt: now + REFRESH_TOKEN_TTL_MS,
+      revoked: false,
+    };
     await this.saveState(state);
     return {
-      access_token: access.raw,
+      access_token: newAccess.raw,
       token_type: 'bearer',
       expires_in: ACCESS_TOKEN_TTL_SECONDS,
-      refresh_token: refreshToken,
+      refresh_token: newRefresh.raw,
       scope: grantedScopes.join(' '),
     };
   }
