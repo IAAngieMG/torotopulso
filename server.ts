@@ -15,7 +15,13 @@ import {
   type ApiTokenRecord,
 } from './src/lib/apiTokens.ts';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/sdk/server/auth/router.js';
+import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
+import type { OAuthTokenVerifier } from '@modelcontextprotocol/sdk/server/auth/provider.js';
+import { InvalidTokenError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import { createPulsoMcpServer } from './src/lib/mcpServer.ts';
+import { PulsoOAuthProvider } from './src/lib/oauthProvider.ts';
+import { emptyOAuthState, type OAuthState } from './src/lib/oauthStore.ts';
 import { fetchSheetRows } from './src/lib/sheets.ts';
 import {
   parseRespuestas,
@@ -295,6 +301,80 @@ async function saveApiTokens(tokens: Record<string, ApiTokenRecord>) {
   fs.writeFileSync(apiTokensFile, JSON.stringify(tokens, null, 2));
 }
 
+// --- Estado del servidor de autorización OAuth de `/mcp` (clientes registrados, códigos de
+// autorización pendientes/usados, access/refresh tokens): mismo patrón de persistencia que los
+// tokens de API de arriba, porque las funciones de Netlify no comparten memoria entre invocaciones
+// y el flujo OAuth cruza varias peticiones separadas (/authorize → login con Google → /token). ---
+const oauthStateFile = path.resolve(process.env.OAUTH_STATE_FILE || './data/pulso-oauth-state.json');
+
+async function loadOAuthState(): Promise<OAuthState> {
+  if (useNetlifyBlobs) {
+    const remote = await blobsStore('pulso-toroto').get('oauthState', { type: 'json' });
+    return remote && typeof remote === 'object' ? (remote as OAuthState) : emptyOAuthState();
+  }
+  try {
+    return JSON.parse(fs.readFileSync(oauthStateFile, 'utf8'));
+  } catch {
+    return emptyOAuthState();
+  }
+}
+
+async function saveOAuthState(state: OAuthState) {
+  if (useNetlifyBlobs) {
+    await blobsStore('pulso-toroto').setJSON('oauthState', state);
+    return;
+  }
+  fs.mkdirSync(path.dirname(oauthStateFile), { recursive: true });
+  fs.writeFileSync(oauthStateFile, JSON.stringify(state, null, 2));
+}
+
+const MCP_OAUTH_SCOPE = 'pulso:brief';
+const oauthProvider = new PulsoOAuthProvider({ loadState: loadOAuthState, saveState: saveOAuthState, scope: MCP_OAUTH_SCOPE });
+const appOrigin = clean(process.env.APP_ORIGIN || process.env.URL || 'http://localhost:3001', 300);
+const mcpResourceServerUrl = new URL('/mcp', appOrigin);
+const mcpResourceMetadataUrl = getOAuthProtectedResourceMetadataUrl(mcpResourceServerUrl);
+
+const mcpTokenVerifier: OAuthTokenVerifier = {
+  verifyAccessToken: async (token: string) => {
+    if (token.startsWith(API_TOKEN_PREFIX)) {
+      const tokens = await loadApiTokens();
+      const record = findApiTokenByRaw(tokens, token);
+      if (!record) throw new InvalidTokenError('Token de API inválido o revocado.');
+      tokens[record.id] = { ...record, lastUsedAt: new Date().toISOString() };
+      saveApiTokens(tokens).catch(() => {});
+      return { token, clientId: 'api-token', scopes: [MCP_OAUTH_SCOPE], extra: { email: record.email } };
+    }
+    return oauthProvider.verifyAccessToken(token);
+  },
+};
+
+interface GoogleCredentialResult {
+  ok: boolean;
+  status: number;
+  error: string;
+  email: string;
+  name: string;
+}
+
+async function verifyGoogleCredential(credential: string): Promise<GoogleCredentialResult> {
+  const fail = (status: number, error: string): GoogleCredentialResult => ({ ok: false, status, error, email: '', name: '' });
+  if (!googleClientIdValid) return fail(503, 'Google OAuth no está configurado en el servidor.');
+  if (!credential) return fail(400, 'Credencial de Google no recibida.');
+
+  const r = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
+  if (!r.ok) return fail(401, 'Credencial de Google inválida.');
+  const p: any = await r.json();
+  const email = clean(p.email, 320).toLowerCase();
+  const name = clean(p.name, 200);
+  const verified = String(p.email_verified) === 'true' || p.email_verified === true;
+  if (p.aud !== googleClientId && p.azp !== googleClientId) return fail(401, 'La credencial no corresponde a este Client ID.');
+  if (!verified) return fail(401, 'El correo electrónico no está verificado en Google.');
+  if (!email.endsWith('@toroto.mx')) {
+    return fail(403, `Acceso restringido: el correo ${email} no pertenece al dominio @toroto.mx.`);
+  }
+  return { ok: true, status: 200, error: '', email, name };
+}
+
 // --- Express app -------------------------------------------------------------
 async function auth(req: Request, res: Response, next: NextFunction) {
   const t = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
@@ -357,39 +437,59 @@ export async function createApp() {
 
   app.post('/api/auth/google', async (req, res) => {
     try {
-      if (!googleClientIdValid) {
-        return res.status(503).json({ error: 'Google OAuth no está configurado en el servidor.' });
-      }
       const credential = clean(req.body?.credential, 10000);
-      if (!credential) return res.status(400).json({ error: 'Credencial de Google no recibida.' });
+      const v = await verifyGoogleCredential(credential);
+      if (!v.ok) return res.status(v.status).json({ error: v.error });
 
-      const r = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
-      if (!r.ok) return res.status(401).json({ error: 'Credencial de Google inválida.' });
-      const p: any = await r.json();
-      const email = clean(p.email, 320).toLowerCase();
-      const name = clean(p.name, 200);
-      const verified = String(p.email_verified) === 'true' || p.email_verified === true;
-      if (p.aud !== googleClientId && p.azp !== googleClientId) {
-        return res.status(401).json({ error: 'La credencial no corresponde a este Client ID.' });
-      }
-      if (!verified) return res.status(401).json({ error: 'El correo electrónico no está verificado en Google.' });
-      if (!email.endsWith('@toroto.mx')) {
-        return res.status(403).json({ error: `Acceso restringido: el correo ${email} no pertenece al dominio @toroto.mx.` });
-      }
-
-      const access = resolveOrgAccess(email);
+      const access = resolveOrgAccess(v.email);
       if (!access.granted) {
         return res.status(403).json({
           error: 'Tu cuenta no tiene un rol de liderazgo asignado en Pulso Toroto. Pide que te agreguen al organigrama.',
         });
       }
 
-      const displayName = firstNameFor(email) || name.split(' ')[0] || email.split('@')[0];
-      const session: SignedSession = { email, name: displayName, expiresAt: Date.now() + 8 * 3600000 };
-      logAccessEvent({ type: 'login', email, name: displayName });
+      const displayName = firstNameFor(v.email) || v.name.split(' ')[0] || v.email.split('@')[0];
+      const session: SignedSession = { email: v.email, name: displayName, expiresAt: Date.now() + 8 * 3600000 };
+      logAccessEvent({ type: 'login', email: v.email, name: displayName });
       res.json({ sessionToken: createSessionToken(session) });
     } catch (error: any) {
       res.status(502).json({ error: error.message || 'No fue posible validar la sesión con Google.' });
+    }
+  });
+
+  // Página intermedia de login (`/oauth/login?code=...`) para cuando una cuenta externa (ej. el
+  // Claude de alguien, agregado como conector personalizado remoto a `/mcp`) necesita que su dueño
+  // inicie sesión con su Google de Toroto antes de completar la autorización OAuth — ver
+  // `PulsoOAuthProvider.authorize()`/`completeAuthorization()` en src/lib/oauthProvider.ts.
+  app.get('/api/oauth/pending', async (req, res) => {
+    const code = clean(req.query.code, 500);
+    if (!code) return res.status(400).json({ error: 'Falta el parámetro code.' });
+    const pending = await oauthProvider.getPendingAuthorization(code);
+    if (!pending) return res.status(404).json({ error: 'Código de autorización inválido o vencido.' });
+    res.json(pending);
+  });
+
+  app.post('/api/oauth/complete', async (req, res) => {
+    try {
+      const code = clean(req.body?.code, 500);
+      if (!code) return res.status(400).json({ error: 'Falta el parámetro code.' });
+      const credential = clean(req.body?.credential, 10000);
+      const v = await verifyGoogleCredential(credential);
+      if (!v.ok) return res.status(v.status).json({ error: v.error });
+
+      const access = resolveOrgAccess(v.email);
+      if (!access.granted) {
+        return res.status(403).json({
+          error: 'Tu cuenta no tiene un rol de liderazgo asignado en Pulso Toroto. Pide que te agreguen al organigrama.',
+        });
+      }
+
+      const result = await oauthProvider.completeAuthorization(code, v.email);
+      if (!result) return res.status(404).json({ error: 'Código de autorización inválido o vencido.' });
+      logAccessEvent({ type: 'login', email: v.email, name: firstNameFor(v.email) || v.name.split(' ')[0] || v.email });
+      res.json(result);
+    } catch (error: any) {
+      res.status(502).json({ error: error.message || 'No fue posible completar la conexión.' });
     }
   });
 
@@ -1016,21 +1116,13 @@ export async function createApp() {
   });
 
   // Conector MCP remoto para Pulso: una cuenta externa (ej. el Claude de alguien, agregado como
-  // "conector personalizado") se autentica con su propio token de "Acceso API" y jala su brief en
+  // "conector personalizado") se autentica con OAuth (cada líder hace "Connect" e inicia sesión
+  // con su Google de Toroto) o, para compatibilidad con conectores ya configurados, con su propio
+  // token de "Acceso API" (`pt_...`) — `mcpTokenVerifier` arriba acepta ambos — y jala su brief en
   // vivo — a diferencia de la skill basada en fetch directo, un conector MCP lo llama Claude desde
   // sus propios servidores, no desde el sandbox del chat, así que no choca con listas de sitios
   // permitidos del lado del cliente. Servidor MCP nuevo por request (modo stateless): encaja con
   // el runtime sin estado de las funciones de Netlify, ver `createPulsoMcpServer`.
-  async function mcpAuthenticate(req: Request): Promise<{ email: string } | null> {
-    const t = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-    if (!t.startsWith(API_TOKEN_PREFIX)) return null;
-    const tokens = await loadApiTokens();
-    const record = findApiTokenByRaw(tokens, t);
-    if (!record) return null;
-    tokens[record.id] = { ...record, lastUsedAt: new Date().toISOString() };
-    saveApiTokens(tokens).catch(() => {});
-    return { email: record.email };
-  }
 
   // El SDK de MCP exige que el POST a `/mcp` traiga el header `Content-Type: application/json`
   // exacto, y lo rechaza con 415 si no — incluido cuando un cliente (como la comprobación inicial
@@ -1098,28 +1190,27 @@ export async function createApp() {
     });
   });
 
-  app.post('/mcp', async (req, res) => {
-    // No se rechaza aquí con 401 por falta/token inválido: algunos clientes MCP hacen una conexión
-    // de prueba sin credenciales antes de aplicar el header configurado, y un 401 a nivel de
-    // transporte en el handshake se ve como "servidor inválido" en vez de un problema de auth. El
-    // control de acceso real pasa dentro de la tool (`createPulsoMcpServer`), que nunca entrega
-    // datos sin un token válido.
-    const session = await mcpAuthenticate(req);
-    try {
-      const server = createPulsoMcpServer({ email: session?.email ?? null, loadRecords: async () => (await loadPulseData()).responses });
-      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-      res.on('close', () => {
-        transport.close();
-        server.close();
-      });
-      await server.connect(transport);
-      await transport.handleRequest(req, res, req.body);
-    } catch (error: any) {
-      if (!res.headersSent) {
-        res.status(500).json({ jsonrpc: '2.0', error: { code: -32603, message: error.message || 'Error interno del servidor MCP.' }, id: null });
+  app.post(
+    '/mcp',
+    requireBearerAuth({ verifier: mcpTokenVerifier, resourceMetadataUrl: mcpResourceMetadataUrl }),
+    async (req, res) => {
+      const email = ((req.auth?.extra as { email?: string } | undefined)?.email as string | undefined) ?? null;
+      try {
+        const server = createPulsoMcpServer({ email, loadRecords: async () => (await loadPulseData()).responses });
+        const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+        res.on('close', () => {
+          transport.close();
+          server.close();
+        });
+        await server.connect(transport);
+        await transport.handleRequest(req, res, req.body);
+      } catch (error: any) {
+        if (!res.headersSent) {
+          res.status(500).json({ jsonrpc: '2.0', error: { code: -32603, message: error.message || 'Error interno del servidor MCP.' }, id: null });
+        }
       }
-    }
-  });
+    },
+  );
 
   app.get('/mcp', (_req, res) => {
     res.status(405).json({ jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed.' }, id: null });
@@ -1129,12 +1220,24 @@ export async function createApp() {
     res.status(405).json({ jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed.' }, id: null });
   });
 
-  // Antes de conectar, un cliente MCP (Claude.ai incluido) sondea estas rutas de descubrimiento de
-  // OAuth (RFC 9728 / RFC 8414) para saber si el servidor requiere auth delegada. Sin una ruta
-  // explícita, caían en el catch-all de la SPA de abajo y devolvían 200 con el HTML del dashboard —
-  // el cliente intenta parsearlo como JSON, falla, y el conector se ve como "no se pudo conectar"
-  // aunque `/mcp` en sí responda bien. No usamos OAuth (solo el token Bearer de "Acceso API"), así
-  // que la respuesta correcta es un 404 JSON limpio, no el HTML del front.
+  // Antes de conectar, un cliente MCP (Claude.ai incluido) sondea las rutas de descubrimiento de
+  // OAuth (RFC 9728 / RFC 8414), más registro dinámico de clientes (RFC 7591) y el flujo de
+  // autorización en sí (OAuth 2.1 + PKCE) — `mcpAuthRouter` del SDK de MCP las monta todas
+  // (metadata, /register, /authorize, /token, /revoke) usando nuestro `oauthProvider`. Debe
+  // montarse en la raíz de la app (no bajo /mcp): así lo exige el SDK.
+  app.use(
+    mcpAuthRouter({
+      provider: oauthProvider,
+      issuerUrl: new URL(appOrigin),
+      resourceServerUrl: mcpResourceServerUrl,
+      scopesSupported: [MCP_OAUTH_SCOPE],
+      resourceName: 'Pulso Toroto',
+    }),
+  );
+
+  // Cualquier otra ruta de /.well-known/* que no haya servido mcpAuthRouter de arriba: sin esto,
+  // caía en el catch-all de la SPA de abajo y devolvía 200 con el HTML del dashboard — un cliente
+  // que la sondea intenta parsearla como JSON, falla, y se ve como "no se pudo conectar".
   app.get(
     ['/.well-known', '/.well-known/*splat'],
     (_req, res) => {
