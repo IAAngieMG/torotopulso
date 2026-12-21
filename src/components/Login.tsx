@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { TOKEN_KEY } from '../lib/apiClient.ts';
 import { useGoogleSignIn } from '../lib/useGoogleSignIn.ts';
+import { naturalSeasonalTheme } from '../lib/seasonalTheme.ts';
+import SnowOverlay from './SnowOverlay.tsx';
 
 export default function Login({ initialError }: { initialError?: string }) {
   const [error, setError] = useState(initialError || '');
@@ -31,6 +33,7 @@ export default function Login({ initialError }: { initialError?: string }) {
 
   return (
     <div className="min-h-screen flex flex-col md:flex-row">
+      {naturalSeasonalTheme() === 'diciembre' && <SnowOverlay />}
       <div className="md:w-1/2 bg-gradient-to-br from-toroto-primary to-toroto-primary-dark text-white flex flex-col justify-between p-8 md:p-16">
         <img src="/toroto-logo-white.png" alt="Toroto" width={69} height={32} className="h-8 w-auto self-start" />
         <div>

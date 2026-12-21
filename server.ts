@@ -69,6 +69,7 @@ import {
   YEAR_REVIEW_PREVIEW_EMAILS,
 } from './src/lib/yearReview.ts';
 import { logAccessEvent } from './src/lib/accessLog.ts';
+import { resolveSeasonalTheme, canPreviewSeasonalThemes, SEASONAL_THEME_IDS, type SeasonalThemeId } from './src/lib/seasonalTheme.ts';
 
 const clean = (v: unknown, n = 5000) => String(v ?? '').trim().slice(0, n);
 
@@ -498,6 +499,8 @@ export async function createApp() {
     // La pausa general nunca bloquea a quien tiene acceso de vista previa (Angie): sigue
     // necesitando ver la app con normalidad durante esa semana para revisar el resumen del año.
     const pulsoPaused = isPulsoPaused(now) && !YEAR_REVIEW_PREVIEW_EMAILS.includes(session.email);
+    const seasonPreviewHeader = clean(req.header('x-preview-season') || '', 40) as SeasonalThemeId | '';
+    const seasonPreview = SEASONAL_THEME_IDS.includes(seasonPreviewHeader as SeasonalThemeId) ? (seasonPreviewHeader as SeasonalThemeId) : null;
     res.json({
       email: effective.email,
       name: effective.name,
@@ -512,6 +515,10 @@ export async function createApp() {
       viewAsOptions: canUseViewAs ? allViewAsTargets([session.email]) : [],
       pulsoPaused,
       yearReview: yr.unlocked ? { preview: yr.preview, canSeeLeader: yr.canSeeLeader, canSeeRh: yr.canSeeRh, spotlight: yr.spotlight } : null,
+      seasonalTheme: {
+        current: resolveSeasonalTheme(session.email, now, seasonPreview),
+        canPreview: canPreviewSeasonalThemes(session.email),
+      },
     });
   });
 

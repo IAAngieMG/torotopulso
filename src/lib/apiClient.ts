@@ -1,4 +1,5 @@
 import type { RangeOption } from './scoring.ts';
+import type { SeasonalThemeId } from './seasonalTheme.ts';
 
 export const TOKEN_KEY = 'pulsoTorotoSession';
 
@@ -11,10 +12,21 @@ export function getViewAsEmail() {
   return viewAsEmail;
 }
 
+/** Mes que Angie quiere previsualizar antes de que le toque (ver src/lib/seasonalTheme.ts) — vacío fuera de vista previa. */
+const SEASON_PREVIEW_KEY = 'pulsoSeasonPreview';
+export function setSeasonPreview(id: SeasonalThemeId | null) {
+  if (id) localStorage.setItem(SEASON_PREVIEW_KEY, id);
+  else localStorage.removeItem(SEASON_PREVIEW_KEY);
+}
+export function getSeasonPreview(): SeasonalThemeId | '' {
+  return (localStorage.getItem(SEASON_PREVIEW_KEY) as SeasonalThemeId | null) || '';
+}
+
 const headers = () => ({
   Authorization: `Bearer ${localStorage.getItem(TOKEN_KEY) || ''}`,
   'Content-Type': 'application/json',
   ...(viewAsEmail ? { 'X-View-As': viewAsEmail } : {}),
+  ...(getSeasonPreview() ? { 'X-Preview-Season': getSeasonPreview() } : {}),
 });
 
 export async function api(url: string, options: RequestInit = {}) {
@@ -55,6 +67,8 @@ export interface Me {
   pulsoPaused: boolean;
   /** null mientras el Resumen del año no esté disponible para esta sesión. */
   yearReview: { preview: boolean; canSeeLeader: boolean; canSeeRh: boolean; spotlight: boolean } | null;
+  /** Vista estacional activa (ver src/lib/seasonalTheme.ts) — `current` es null fuera de diciembre-marzo. */
+  seasonalTheme: { current: SeasonalThemeId | null; canPreview: boolean };
 }
 
 export type RedFlagType = 'silence' | 'late_morning' | 'missing_response' | 'low_score';
