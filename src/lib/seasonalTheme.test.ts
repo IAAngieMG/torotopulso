@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { naturalSeasonalTheme, canPreviewSeasonalThemes, resolveSeasonalTheme } from './seasonalTheme.ts';
+import { naturalSeasonalTheme, canPreviewSeasonalThemes, resolveSeasonalTheme, SEASONAL_THEMES, SEASONAL_THEME_IDS } from './seasonalTheme.ts';
 
 test('naturalSeasonalTheme mapea diciembre-marzo y null el resto del año', () => {
   assert.equal(naturalSeasonalTheme(new Date(2026, 11, 21)), 'diciembre');
@@ -23,4 +23,11 @@ test('resolveSeasonalTheme: solo Angie puede adelantarse de mes, nadie más', ()
   assert.equal(resolveSeasonalTheme('ti@toroto.mx', now, 'primavera'), 'primavera', 'Angie sí puede adelantarse');
   assert.equal(resolveSeasonalTheme('ti@toroto.mx', now, null), 'diciembre', 'sin selección, Angie ve lo mismo que todos');
   assert.equal(resolveSeasonalTheme('ti@toroto.mx', now), 'diciembre');
+});
+
+test('cada tagline saluda con el nombre de quien lo ve', () => {
+  for (const id of SEASONAL_THEME_IDS) {
+    assert.match(SEASONAL_THEMES[id].tagline('Angie'), /Angie/, `tagline de ${id} debe incluir el nombre`);
+  }
+  assert.equal(SEASONAL_THEMES.diciembre.tagline('Luis'), 'Feliz diciembre, Luis');
 });

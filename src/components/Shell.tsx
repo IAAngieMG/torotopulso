@@ -4,7 +4,7 @@ import { TOKEN_KEY, getSeasonPreview, type Me } from '../lib/apiClient.ts';
 import { SEASONAL_THEME_IDS, SEASONAL_THEMES, naturalSeasonalTheme, type SeasonalThemeId } from '../lib/seasonalTheme.ts';
 import ApiTokensModal from './ApiTokensModal.tsx';
 import NotificationBell from './NotificationBell.tsx';
-import SnowOverlay from './SnowOverlay.tsx';
+import SeasonalParticles from './SeasonalParticles.tsx';
 
 interface ShellProps {
   me: Me;
@@ -25,7 +25,7 @@ export default function Shell({ me, view, onNavigate, onSetSeasonPreview, childr
 
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-toroto-surface">
-      {me.seasonalTheme.current === 'diciembre' && <SnowOverlay />}
+      {me.seasonalTheme.current && <SeasonalParticles theme={me.seasonalTheme.current} />}
       <aside className="md:w-64 bg-[#0b1c30] text-white flex md:flex-col justify-between md:min-h-screen">
         <div className="p-4 md:p-5 flex md:flex-col items-center md:items-stretch gap-4 md:gap-8 w-full">
           <div className="flex items-center gap-2">
@@ -126,7 +126,7 @@ export function TopBar({ me, extra, onSetViewAs }: { me: Me; extra?: ReactNode; 
       {seasonTheme && (
         <div className="flex items-center gap-2 px-4 md:px-8 py-1.5 text-xs font-medium" style={{ background: seasonTheme.accentSoft, color: seasonTheme.accent }}>
           <span>{seasonTheme.emoji}</span>
-          <span>{seasonTheme.tagline}</span>
+          <span>{seasonTheme.tagline(me.name.split(' ')[0])}</span>
           {isSeasonPreviewOnly && <span className="opacity-70">· solo tú la ves</span>}
         </div>
       )}
