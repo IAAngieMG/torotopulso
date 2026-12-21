@@ -37,11 +37,6 @@ export default function YearReviewLeader({ onOpenPerson }: { onOpenPerson: (emai
         <p className="text-sm text-white/80 animate-fade-up" style={{ animationDelay: '260ms' }}>
           {data.teams.length} equipo{data.teams.length === 1 ? '' : 's'} a tu cargo
         </p>
-        {data.preview && (
-          <span className="mt-2 text-[10px] font-semibold uppercase tracking-wide bg-white/15 border border-white/30 rounded-full px-3 py-1 animate-fade-up" style={{ animationDelay: '340ms' }}>
-            Vista previa · aún no es pública
-          </span>
-        )}
       </Replay>
     </Slide>
   ));
