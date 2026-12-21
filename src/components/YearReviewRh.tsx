@@ -34,11 +34,6 @@ export default function YearReviewRh() {
         <h2 className="font-display text-3xl font-bold animate-fade-up" style={{ animationDelay: '160ms' }}>
           Toda la tropa, vista desde RH
         </h2>
-        {data.preview && (
-          <span className="mt-2 text-[10px] font-semibold uppercase tracking-wide bg-white/15 border border-white/30 rounded-full px-3 py-1 animate-fade-up" style={{ animationDelay: '260ms' }}>
-            Vista previa · aún no es pública
-          </span>
-        )}
       </Replay>
     </Slide>
   ));

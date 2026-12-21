@@ -13,11 +13,8 @@ export default function YearReviewBanner({ me, onOpen }: { me: Me; onOpen: () =>
     >
       <span className="flex items-center gap-3">
         <PartyPopper size={20} className="text-toroto-primary shrink-0" />
-        <span>
-          <span className="block font-display font-semibold text-sm text-[#0b1c30]">
-            Ya puedes ver tu Resumen del año 2026, {firstName}
-          </span>
-          {me.yearReview.preview && <span className="block text-xs text-slate-500">Vista previa · aún no es pública</span>}
+        <span className="block font-display font-semibold text-sm text-[#0b1c30]">
+          Ya puedes ver tu Resumen del año 2026, {firstName}
         </span>
       </span>
       <ArrowRight size={16} className="text-toroto-primary shrink-0" />
