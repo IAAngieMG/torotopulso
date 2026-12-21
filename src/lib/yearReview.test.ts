@@ -58,53 +58,25 @@ test('pulsoPauseNoteForRange solo regresa la nota cuando el rango toca la pausa 
   assert.equal(pulsoPauseNoteForRange(new Date(2026, 11, 1), new Date(2026, 11, 20)).length, 0);
 });
 
-test('computePersonAnnualFlags no cuenta "Cierre del día" como pendiente el 22 de diciembre de 2026 (sustituido por Fiestas)', () => {
+test('computePersonAnnualFlags ignora respuestas registradas después del corte de datos del Resumen del año (21 dic 2026, 9am CDMX)', () => {
   const records: ResponseRecord[] = [
-    {
-      timestamp: '2026-12-22T15:00:00.000Z',
-      responseKey: 'k1',
-      surveyName: 'BD',
-      qCode: 'BD',
-      question: 'q',
-      respondentName: 'Persona',
-      email: 'persona@toroto.mx',
-      slackUserId: '',
-      groups: '',
-      roles: '',
-      rawScore: 5,
-      score: 10,
-      sentiment: '',
-      choice: null,
-      scheduledDate: '',
-      scheduledTime: '',
-    },
-    {
-      timestamp: '2026-12-22T20:00:00.000Z',
-      responseKey: 'k2',
-      surveyName: 'Alimentos',
-      qCode: 'AL',
-      question: 'q',
-      respondentName: 'Persona',
-      email: 'persona@toroto.mx',
-      slackUserId: '',
-      groups: '',
-      roles: '',
-      rawScore: null,
-      score: null,
-      sentiment: '',
-      choice: 2,
-      scheduledDate: '',
-      scheduledTime: '',
-    },
+    record({ timestamp: '2026-12-21T14:00:00.000Z', qCode: 'BD' }), // 8am CDMX, antes del corte
+    record({ timestamp: '2026-12-22T15:00:00.000Z', qCode: 'BD' }), // después del corte, no debe contar
+    record({ timestamp: '2026-12-22T20:00:00.000Z', qCode: 'AL', rawScore: null, score: null, choice: 2 }),
   ];
   const flags = computePersonAnnualFlags('persona@toroto.mx', 'Persona', 'Equipo', records, 2026);
-  assert.equal(flags.missingCount, 0, 'no debe contar BT como pendiente el 22/12, lo sustituyó Fiestas');
+  assert.equal(flags.totalResponses, 1, 'solo la respuesta antes del corte cuenta para el resumen');
 });
 
-test('yearReviewAccess: antes del 4 de enero, solo Angie entra (vista previa) y nadie más', () => {
+test('yearReviewAccess: antes del 4 de enero, Angie y cualquier líder o RH ya entran (vista previa) sobre su propio perfil', () => {
   const now = new Date('2026-12-15T12:00:00.000Z');
   assert.equal(yearReviewAccess('ti@toroto.mx', 'ti@toroto.mx', now).unlocked, true, 'la vista previa de Angie ya está activa desde el 1 de noviembre, para ir probando en diciembre');
-  assert.equal(yearReviewAccess('luis@toroto.mx', 'luis@toroto.mx', now).unlocked, false, 'los líderes no entran hasta el 4 de enero, no en diciembre');
+  const luis = yearReviewAccess('luis@toroto.mx', 'luis@toroto.mx', now);
+  assert.equal(luis.unlocked, true, 'los líderes ya entran en vista previa sobre su propio perfil, sin esperar al 4 de enero');
+  assert.equal(luis.preview, true, 'sigue siendo vista previa hasta el 4 de enero, aun para líderes');
+  const karla = yearReviewAccess('karla@toroto.mx', 'karla@toroto.mx', now);
+  assert.equal(karla.unlocked, true, 'RH también entra en vista previa sobre su propio perfil antes del 4 de enero');
+  assert.equal(yearReviewAccess('ane@toroto.mx', 'ane@toroto.mx', now).unlocked, false, 'quien no lidera equipos ni es RH sigue sin entrar antes del 4 de enero');
 });
 
 test('yearReviewAccess: a partir del 4 de enero ya no es vista previa para nadie', () => {
@@ -161,6 +133,16 @@ test('computeAnnualStats promedia BD/BT del año y calcula el mejor mes', () => 
   assert.equal(stats.totalResponses, 3);
   assert.equal(stats.bestMonth, 'Mar');
   assert.equal(stats.participationPct, 100);
+});
+
+test('computeAnnualStats aplica el corte de datos del Resumen del año: 21 dic 2026, 9:00 am hora CDMX (15:00 UTC)', () => {
+  const records = [
+    record({ timestamp: '2026-12-21T15:00:00.000Z', qCode: 'BD', email: 'a@toroto.mx' }), // justo en el corte, sí cuenta
+    record({ timestamp: '2026-12-21T15:00:00.001Z', qCode: 'BD', email: 'a@toroto.mx' }), // un milisegundo después, no cuenta
+    record({ timestamp: '2026-12-22T15:00:00.000Z', qCode: 'BD', email: 'a@toroto.mx' }), // último día operativo de Pulso, tampoco cuenta
+  ];
+  const stats = computeAnnualStats(records, 1, 2026);
+  assert.equal(stats.totalResponses, 1, 'solo la respuesta justo en el corte o antes debe contar');
 });
 
 test('computeTeamOpportunity marca "warn" cuando la participación o el promedio son bajos', () => {

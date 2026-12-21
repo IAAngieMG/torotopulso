@@ -5,9 +5,12 @@ import { isSlotSwappedAway } from './yearEndSchedule.ts';
 
 /**
  * Pausa general de Pulso por vacaciones de fin de año, y lanzamiento del "Resumen del año": el
- * martes 22 de diciembre es el último día de Pulso del año; del 23 de diciembre al 3 de enero
- * nadie recibe encuestas ni genera red flags; el 4 de enero se reanuda normal y, ese mismo día,
- * cada líder (y RH) ve su resumen del año recién cerrado (`YEAR_REVIEW_LIVE_FROM`).
+ * martes 22 de diciembre es el último día operativo de Pulso (encuestas, red flags, etc.) antes
+ * de la pausa; del 23 de diciembre al 3 de enero nadie recibe encuestas ni genera red flags; el 4
+ * de enero se reanuda normal y, ese mismo día, cada líder (y RH) ve su resumen del año
+ * (`YEAR_REVIEW_LIVE_FROM`). Pero el CONTENIDO de ese resumen —a partir de la decisión de Angie de
+ * adelantar el acceso a líderes (ver más abajo)— ya no espera al 22: queda congelado en
+ * `YEAR_REVIEW_DATA_CUTOFF`, así que ni el 22 de diciembre ni la pausa aportan datos al resumen.
  *
  * `YEAR_REVIEW_PREVIEW_EMAILS` (Angie) entra en vista previa desde `YEAR_REVIEW_PREVIEW_FROM`
  * —ya en el pasado a propósito, para que quede activa de inmediato, semanas antes de que se abra
@@ -15,6 +18,12 @@ import { isSlotSwappedAway } from './yearEndSchedule.ts';
  * acceso de vista previa se decide sobre quién está realmente detrás de la sesión (no sobre el
  * perfil que esté simulando), así Angie no queda bloqueada por la pausa ni por el candado de
  * fecha mientras revisa cómo lo verá cada persona.
+ *
+ * Desde `YEAR_REVIEW_PREVIEW_FROM` también entran en vista previa, sobre su propio perfil (sin
+ * necesitar "Ver como" ni estar en `YEAR_REVIEW_PREVIEW_EMAILS"), quienes ya tendrían acceso una
+ * vez que el resumen sea público: cualquier líder (`teamsLedBy`) y RH (`YEAR_REVIEW_RH_EMAILS`).
+ * Así cada líder ya puede ver y compartir su propio resumen antes del 4 de enero, aunque el año
+ * en curso siga incompleto (de ahí el badge "Vista previa · aún no es pública").
  */
 export const YEAR_REVIEW_YEAR = 2026;
 export const PULSO_PAUSE_START = '2026-12-23';
@@ -30,6 +39,12 @@ export const YEAR_REVIEW_PREVIEW_EMAILS = ['ti@toroto.mx'];
  * `canSeeRh`), así que no hay riesgo de que alguien la vea etiquetada como RH.
  */
 export const YEAR_REVIEW_RH_EMAILS = ['patricia@toroto.mx', 'karla@toroto.mx', 'samantha@toroto.mx', 'ti@toroto.mx'];
+/**
+ * Corte de datos para el Resumen del año {@link YEAR_REVIEW_YEAR}: ninguna respuesta registrada
+ * después de este instante cuenta para el resumen, aunque su `timestamp` siga cayendo en
+ * {@link YEAR_REVIEW_YEAR} (a pedido de Angie, 21 dic 2026 — 9:00 am hora CDMX).
+ */
+export const YEAR_REVIEW_DATA_CUTOFF = '2026-12-21T09:00:00-06:00';
 
 const MEXICO_TZ = 'America/Mexico_City';
 /** Mismo umbral que redFlags.ts: calificación baja es BT y BD (escala 1-5) por debajo de 3/5; AL nunca cuenta (son emojis, no calidad). */
@@ -86,7 +101,9 @@ export function yearReviewAccess(sessionEmail: string, effectiveEmail: string, n
   const session = norm(sessionEmail);
   const effective = norm(effectiveEmail);
 
-  const unlocked = now >= liveFrom || (now >= previewFrom && YEAR_REVIEW_PREVIEW_EMAILS.includes(session));
+  const sessionHasOwnAccess =
+    YEAR_REVIEW_PREVIEW_EMAILS.includes(session) || teamsLedBy(session).length > 0 || YEAR_REVIEW_RH_EMAILS.includes(session);
+  const unlocked = now >= liveFrom || (now >= previewFrom && sessionHasOwnAccess);
   if (!unlocked) return { unlocked: false, preview: false, canSeeLeader: false, canSeeRh: false, spotlight: false };
 
   return {
@@ -109,9 +126,13 @@ function scoresFor(records: ResponseRecord[], qCode: string): number[] {
   return records.filter(r => r.qCode === qCode && r.rawScore !== null).map(r => r.rawScore as number);
 }
 
+const yearReviewDataCutoff = new Date(YEAR_REVIEW_DATA_CUTOFF);
+
 function inYear(record: ResponseRecord, year: number): boolean {
   const d = new Date(record.timestamp);
-  return !Number.isNaN(d.getTime()) && d.getFullYear() === year;
+  if (Number.isNaN(d.getTime()) || d.getFullYear() !== year) return false;
+  if (year === YEAR_REVIEW_YEAR && d > yearReviewDataCutoff) return false;
+  return true;
 }
 
 function localDateKey(iso: string, tz = MEXICO_TZ): string {
