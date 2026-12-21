@@ -101,10 +101,15 @@ test('computePersonAnnualFlags no cuenta "Cierre del día" como pendiente el 22 
   assert.equal(flags.missingCount, 0, 'no debe contar BT como pendiente el 22/12, lo sustituyó Fiestas');
 });
 
-test('yearReviewAccess: antes del 4 de enero, solo Angie entra (vista previa) y nadie más', () => {
+test('yearReviewAccess: antes del 4 de enero, Angie y cualquier líder o RH ya entran (vista previa) sobre su propio perfil', () => {
   const now = new Date('2026-12-15T12:00:00.000Z');
   assert.equal(yearReviewAccess('ti@toroto.mx', 'ti@toroto.mx', now).unlocked, true, 'la vista previa de Angie ya está activa desde el 1 de noviembre, para ir probando en diciembre');
-  assert.equal(yearReviewAccess('luis@toroto.mx', 'luis@toroto.mx', now).unlocked, false, 'los líderes no entran hasta el 4 de enero, no en diciembre');
+  const luis = yearReviewAccess('luis@toroto.mx', 'luis@toroto.mx', now);
+  assert.equal(luis.unlocked, true, 'los líderes ya entran en vista previa sobre su propio perfil, sin esperar al 4 de enero');
+  assert.equal(luis.preview, true, 'sigue siendo vista previa hasta el 4 de enero, aun para líderes');
+  const karla = yearReviewAccess('karla@toroto.mx', 'karla@toroto.mx', now);
+  assert.equal(karla.unlocked, true, 'RH también entra en vista previa sobre su propio perfil antes del 4 de enero');
+  assert.equal(yearReviewAccess('ane@toroto.mx', 'ane@toroto.mx', now).unlocked, false, 'quien no lidera equipos ni es RH sigue sin entrar antes del 4 de enero');
 });
 
 test('yearReviewAccess: a partir del 4 de enero ya no es vista previa para nadie', () => {

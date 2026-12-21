@@ -15,6 +15,12 @@ import { isSlotSwappedAway } from './yearEndSchedule.ts';
  * acceso de vista previa se decide sobre quién está realmente detrás de la sesión (no sobre el
  * perfil que esté simulando), así Angie no queda bloqueada por la pausa ni por el candado de
  * fecha mientras revisa cómo lo verá cada persona.
+ *
+ * Desde `YEAR_REVIEW_PREVIEW_FROM` también entran en vista previa, sobre su propio perfil (sin
+ * necesitar "Ver como" ni estar en `YEAR_REVIEW_PREVIEW_EMAILS"), quienes ya tendrían acceso una
+ * vez que el resumen sea público: cualquier líder (`teamsLedBy`) y RH (`YEAR_REVIEW_RH_EMAILS`).
+ * Así cada líder ya puede ver y compartir su propio resumen antes del 4 de enero, aunque el año
+ * en curso siga incompleto (de ahí el badge "Vista previa · aún no es pública").
  */
 export const YEAR_REVIEW_YEAR = 2026;
 export const PULSO_PAUSE_START = '2026-12-23';
@@ -86,7 +92,9 @@ export function yearReviewAccess(sessionEmail: string, effectiveEmail: string, n
   const session = norm(sessionEmail);
   const effective = norm(effectiveEmail);
 
-  const unlocked = now >= liveFrom || (now >= previewFrom && YEAR_REVIEW_PREVIEW_EMAILS.includes(session));
+  const sessionHasOwnAccess =
+    YEAR_REVIEW_PREVIEW_EMAILS.includes(session) || teamsLedBy(session).length > 0 || YEAR_REVIEW_RH_EMAILS.includes(session);
+  const unlocked = now >= liveFrom || (now >= previewFrom && sessionHasOwnAccess);
   if (!unlocked) return { unlocked: false, preview: false, canSeeLeader: false, canSeeRh: false, spotlight: false };
 
   return {
