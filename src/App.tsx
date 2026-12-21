@@ -144,6 +144,7 @@ export default function App() {
           onSetViewAs={setViewAs}
           onOpenTeam={team => navigate({ name: 'team', team })}
           onOpenPerson={email => navigate({ name: 'person', email })}
+          onOpenYearReview={() => navigate({ name: 'yearreview' })}
         />
       )}
       {view.name === 'team' && (

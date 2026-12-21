@@ -8,6 +8,7 @@ import PeopleList from './PeopleList.tsx';
 import FeedbackWidget from './FeedbackWidget.tsx';
 import RedFlagsPanel from './RedFlagsPanel.tsx';
 import AnniversaryCard from './AnniversaryCard.tsx';
+import YearReviewBanner from './YearReviewBanner.tsx';
 
 type Tab = 'general' | 'equipos' | 'personas' | 'lideres';
 
@@ -25,9 +26,10 @@ interface DashboardProps {
   onSetViewAs: (email: string) => void;
   onOpenTeam: (team: string) => void;
   onOpenPerson: (email: string) => void;
+  onOpenYearReview: () => void;
 }
 
-export default function Dashboard({ me, onSetViewAs, onOpenTeam, onOpenPerson }: DashboardProps) {
+export default function Dashboard({ me, onSetViewAs, onOpenTeam, onOpenPerson, onOpenYearReview }: DashboardProps) {
   const [tab, setTab] = useState<Tab>('general');
   const isVisionGlobal = me.visionGlobal;
   // Personas/Líderes/Equipos ya no son exclusivos de visión global: cualquier líder con acceso
@@ -41,6 +43,7 @@ export default function Dashboard({ me, onSetViewAs, onOpenTeam, onOpenPerson }:
       <div className="p-4 md:p-8 space-y-6 max-w-6xl">
         <RedFlagsPanel onOpenPerson={onOpenPerson} />
         <AnniversaryCard />
+        <YearReviewBanner me={me} onOpen={onOpenYearReview} />
 
         {showTabs && (
           <div className="flex flex-wrap gap-1 bg-slate-100 rounded-lg p-1 w-fit">
