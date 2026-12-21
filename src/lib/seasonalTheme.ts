@@ -16,10 +16,11 @@ export interface SeasonalThemeMeta {
   id: SeasonalThemeId;
   label: string;
   emoji: string;
-  /** Acento decorativo (franja de TopBar, copos de nieve, etc.) — nunca reemplaza el azul de marca. */
+  /** Acento decorativo (franja de TopBar, partículas de fondo, etc.) — nunca reemplaza el azul de marca. */
   accent: string;
   accentSoft: string;
-  tagline: string;
+  /** Saludo de la franja de TopBar, con el nombre de quien la está viendo. */
+  tagline: (firstName: string) => string;
 }
 
 export const SEASONAL_THEMES: Record<SeasonalThemeId, SeasonalThemeMeta> = {
@@ -29,7 +30,7 @@ export const SEASONAL_THEMES: Record<SeasonalThemeId, SeasonalThemeMeta> = {
     emoji: '❄️',
     accent: '#1f8a5f',
     accentSoft: '#eafff3',
-    tagline: 'Feliz diciembre, tropa Toroto',
+    tagline: firstName => `Feliz diciembre, ${firstName}`,
   },
   enero: {
     id: 'enero',
@@ -37,7 +38,7 @@ export const SEASONAL_THEMES: Record<SeasonalThemeId, SeasonalThemeMeta> = {
     emoji: '🎆',
     accent: '#c9960c',
     accentSoft: '#fff8e1',
-    tagline: 'Un año nuevo para la tropa',
+    tagline: firstName => `Un año nuevo para ti, ${firstName}`,
   },
   'san-valentin': {
     id: 'san-valentin',
@@ -45,7 +46,7 @@ export const SEASONAL_THEMES: Record<SeasonalThemeId, SeasonalThemeMeta> = {
     emoji: '💙',
     accent: '#d6447e',
     accentSoft: '#fff0f5',
-    tagline: 'Con cariño, Toroto',
+    tagline: firstName => `Con cariño, ${firstName}`,
   },
   primavera: {
     id: 'primavera',
@@ -53,7 +54,7 @@ export const SEASONAL_THEMES: Record<SeasonalThemeId, SeasonalThemeMeta> = {
     emoji: '🌱',
     accent: '#4f9d3a',
     accentSoft: '#f1fbea',
-    tagline: 'Florece la tropa',
+    tagline: firstName => `Florece esta primavera, ${firstName}`,
   },
 };
 
