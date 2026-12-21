@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { api, setViewAsEmail, logAccessView, TOKEN_KEY, type Me } from './lib/apiClient.ts';
+import { api, setViewAsEmail, setSeasonPreview, logAccessView, TOKEN_KEY, type Me } from './lib/apiClient.ts';
+import type { SeasonalThemeId } from './lib/seasonalTheme.ts';
 import Login from './components/Login.tsx';
 import Shell from './components/Shell.tsx';
 import Dashboard from './components/Dashboard.tsx';
@@ -131,12 +132,19 @@ export default function App() {
       .catch(() => {});
   };
 
+  const onSetSeasonPreview = (id: SeasonalThemeId | null) => {
+    setSeasonPreview(id);
+    api('/api/me')
+      .then(setMe)
+      .catch(() => {});
+  };
+
   if (loading) return null;
   if (!me) return <Login initialError={authError} />;
   if (me.pulsoPaused) return <PulsoPause me={me} />;
 
   return (
-    <Shell me={me} view={view.name} onNavigate={name => navigate({ name } as View)}>
+    <Shell me={me} view={view.name} onNavigate={name => navigate({ name } as View)} onSetSeasonPreview={onSetSeasonPreview}>
       {view.name === 'overview' && (
         <Dashboard
           key={me.email}
