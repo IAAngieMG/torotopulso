@@ -5,9 +5,12 @@ import { isSlotSwappedAway } from './yearEndSchedule.ts';
 
 /**
  * Pausa general de Pulso por vacaciones de fin de año, y lanzamiento del "Resumen del año": el
- * martes 22 de diciembre es el último día de Pulso del año; del 23 de diciembre al 3 de enero
- * nadie recibe encuestas ni genera red flags; el 4 de enero se reanuda normal y, ese mismo día,
- * cada líder (y RH) ve su resumen del año recién cerrado (`YEAR_REVIEW_LIVE_FROM`).
+ * martes 22 de diciembre es el último día operativo de Pulso (encuestas, red flags, etc.) antes
+ * de la pausa; del 23 de diciembre al 3 de enero nadie recibe encuestas ni genera red flags; el 4
+ * de enero se reanuda normal y, ese mismo día, cada líder (y RH) ve su resumen del año
+ * (`YEAR_REVIEW_LIVE_FROM`). Pero el CONTENIDO de ese resumen —a partir de la decisión de Angie de
+ * adelantar el acceso a líderes (ver más abajo)— ya no espera al 22: queda congelado en
+ * `YEAR_REVIEW_DATA_CUTOFF`, así que ni el 22 de diciembre ni la pausa aportan datos al resumen.
  *
  * `YEAR_REVIEW_PREVIEW_EMAILS` (Angie) entra en vista previa desde `YEAR_REVIEW_PREVIEW_FROM`
  * —ya en el pasado a propósito, para que quede activa de inmediato, semanas antes de que se abra
@@ -36,6 +39,12 @@ export const YEAR_REVIEW_PREVIEW_EMAILS = ['ti@toroto.mx'];
  * `canSeeRh`), así que no hay riesgo de que alguien la vea etiquetada como RH.
  */
 export const YEAR_REVIEW_RH_EMAILS = ['patricia@toroto.mx', 'karla@toroto.mx', 'samantha@toroto.mx', 'ti@toroto.mx'];
+/**
+ * Corte de datos para el Resumen del año {@link YEAR_REVIEW_YEAR}: ninguna respuesta registrada
+ * después de este instante cuenta para el resumen, aunque su `timestamp` siga cayendo en
+ * {@link YEAR_REVIEW_YEAR} (a pedido de Angie, 21 dic 2026 — 9:00 am hora CDMX).
+ */
+export const YEAR_REVIEW_DATA_CUTOFF = '2026-12-21T09:00:00-06:00';
 
 const MEXICO_TZ = 'America/Mexico_City';
 /** Mismo umbral que redFlags.ts: calificación baja es BT y BD (escala 1-5) por debajo de 3/5; AL nunca cuenta (son emojis, no calidad). */
@@ -117,9 +126,13 @@ function scoresFor(records: ResponseRecord[], qCode: string): number[] {
   return records.filter(r => r.qCode === qCode && r.rawScore !== null).map(r => r.rawScore as number);
 }
 
+const yearReviewDataCutoff = new Date(YEAR_REVIEW_DATA_CUTOFF);
+
 function inYear(record: ResponseRecord, year: number): boolean {
   const d = new Date(record.timestamp);
-  return !Number.isNaN(d.getTime()) && d.getFullYear() === year;
+  if (Number.isNaN(d.getTime()) || d.getFullYear() !== year) return false;
+  if (year === YEAR_REVIEW_YEAR && d > yearReviewDataCutoff) return false;
+  return true;
 }
 
 function localDateKey(iso: string, tz = MEXICO_TZ): string {

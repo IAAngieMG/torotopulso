@@ -58,47 +58,14 @@ test('pulsoPauseNoteForRange solo regresa la nota cuando el rango toca la pausa 
   assert.equal(pulsoPauseNoteForRange(new Date(2026, 11, 1), new Date(2026, 11, 20)).length, 0);
 });
 
-test('computePersonAnnualFlags no cuenta "Cierre del día" como pendiente el 22 de diciembre de 2026 (sustituido por Fiestas)', () => {
+test('computePersonAnnualFlags ignora respuestas registradas después del corte de datos del Resumen del año (21 dic 2026, 9am CDMX)', () => {
   const records: ResponseRecord[] = [
-    {
-      timestamp: '2026-12-22T15:00:00.000Z',
-      responseKey: 'k1',
-      surveyName: 'BD',
-      qCode: 'BD',
-      question: 'q',
-      respondentName: 'Persona',
-      email: 'persona@toroto.mx',
-      slackUserId: '',
-      groups: '',
-      roles: '',
-      rawScore: 5,
-      score: 10,
-      sentiment: '',
-      choice: null,
-      scheduledDate: '',
-      scheduledTime: '',
-    },
-    {
-      timestamp: '2026-12-22T20:00:00.000Z',
-      responseKey: 'k2',
-      surveyName: 'Alimentos',
-      qCode: 'AL',
-      question: 'q',
-      respondentName: 'Persona',
-      email: 'persona@toroto.mx',
-      slackUserId: '',
-      groups: '',
-      roles: '',
-      rawScore: null,
-      score: null,
-      sentiment: '',
-      choice: 2,
-      scheduledDate: '',
-      scheduledTime: '',
-    },
+    record({ timestamp: '2026-12-21T14:00:00.000Z', qCode: 'BD' }), // 8am CDMX, antes del corte
+    record({ timestamp: '2026-12-22T15:00:00.000Z', qCode: 'BD' }), // después del corte, no debe contar
+    record({ timestamp: '2026-12-22T20:00:00.000Z', qCode: 'AL', rawScore: null, score: null, choice: 2 }),
   ];
   const flags = computePersonAnnualFlags('persona@toroto.mx', 'Persona', 'Equipo', records, 2026);
-  assert.equal(flags.missingCount, 0, 'no debe contar BT como pendiente el 22/12, lo sustituyó Fiestas');
+  assert.equal(flags.totalResponses, 1, 'solo la respuesta antes del corte cuenta para el resumen');
 });
 
 test('yearReviewAccess: antes del 4 de enero, Angie y cualquier líder o RH ya entran (vista previa) sobre su propio perfil', () => {
@@ -166,6 +133,16 @@ test('computeAnnualStats promedia BD/BT del año y calcula el mejor mes', () => 
   assert.equal(stats.totalResponses, 3);
   assert.equal(stats.bestMonth, 'Mar');
   assert.equal(stats.participationPct, 100);
+});
+
+test('computeAnnualStats aplica el corte de datos del Resumen del año: 21 dic 2026, 9:00 am hora CDMX (15:00 UTC)', () => {
+  const records = [
+    record({ timestamp: '2026-12-21T15:00:00.000Z', qCode: 'BD', email: 'a@toroto.mx' }), // justo en el corte, sí cuenta
+    record({ timestamp: '2026-12-21T15:00:00.001Z', qCode: 'BD', email: 'a@toroto.mx' }), // un milisegundo después, no cuenta
+    record({ timestamp: '2026-12-22T15:00:00.000Z', qCode: 'BD', email: 'a@toroto.mx' }), // último día operativo de Pulso, tampoco cuenta
+  ];
+  const stats = computeAnnualStats(records, 1, 2026);
+  assert.equal(stats.totalResponses, 1, 'solo la respuesta justo en el corte o antes debe contar');
 });
 
 test('computeTeamOpportunity marca "warn" cuando la participación o el promedio son bajos', () => {
